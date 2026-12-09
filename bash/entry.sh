@@ -1,4 +1,6 @@
 #!/bin/bash
+# MESA analysis-monitor beacon: a MESA_METRICS line every 10 s on the container log
+if [ -x /usr/local/bin/mesa-metrics.sh ]; then /usr/local/bin/mesa-metrics.sh </dev/null & fi
 # add irods config
 echo '{"irods_host": "data.cyverse.org", "irods_port": 1247, "irods_user_name": "$IPLANT_USER", "irods_zone_name": "iplant"}' | envsubst > $HOME/.irods/irods_environment.json
 
