@@ -179,7 +179,7 @@ make pull-base build-gpu test-gpu push-gpu      # GPU=<n> make test-gpu tests on
 ```
 
 - `pull-base` fetches the published CPU `:latest` the layer builds on, and `build-gpu` prints that base's digest (note it in the push message). `:latest` is rebuilt weekly (Sunday 00:00 UTC) and on pushes to `main` (except ones touching only `gpu/`, `harbor-gpu.yml`, `README.md`, `.gitignore` or the root `Makefile`); to build on one specific CPU image run `make build-gpu base_image=harbor.cyverse.org/vice/mesa-cli@sha256:<digest>`. `make build build-gpu` layers on a fresh local CPU build instead.
-- `test-gpu` ([`gpu/test-gpu.sh`](gpu/test-gpu.sh), ~4 min) checks the host driver is injected and none is baked in (and, given network for `apt-get update`, that the apt pin refuses driver packages; SKIP without), starts the image like VICE (`--user 1000`) until ttyd answers (and Docker reports it healthy), runs `mesa-gpu-check --ollama`, opens a real ttyd terminal to check `python`/torch/`torch.compile` and `bash -l`, checks a `docker exec ... bash -i` shell gets the same forward-compat env and `nvitop`, and repeats without a GPU. It must pass before `push-gpu`.
+- `test-gpu` ([`gpu/test-gpu.sh`](gpu/test-gpu.sh), ~4 min) checks the host driver is injected and none is baked in (and, given network for `apt-get update`, that the apt pin refuses driver packages; SKIP without), starts the image like VICE (`--user 1000`) until ttyd answers (and Docker reports it healthy), checks the metrics beacon's `MESA_METRICS` log line lists the GPU, runs `mesa-gpu-check --ollama`, opens a real ttyd terminal to check `python`/torch/`torch.compile` and `bash -l`, checks a `docker exec ... bash -i` shell gets the same forward-compat env and `nvitop`, and repeats without a GPU. It must pass before `push-gpu`.
 - Version pins are build args in `gpu/Dockerfile` (`TORCH_INDEX_URL`, `TORCH_VERSION`, `TORCHVISION_VERSION`, `OLLAMA_VERSION`/`OLLAMA_SHA256`, `CUDA_COMPAT_VERSION`). `CUDA_COMPAT_VERSION` (13.4) is the single compat pin: it sets both the `cuda-compat-13-4` package and `MESA_CUDA_COMPAT_DIR` (`/usr/local/cuda-13.4/compat`), and the build fails if that directory has no `libcuda.so.1`. Each pin is declared just above the first `RUN` that uses it, and cuda-compat and Ollama are installed after the PyTorch layers, so bumping `CUDA_COMPAT_VERSION` or `OLLAMA_*` does not rebuild or re-push the ~7 GB torch layer. Move `TORCH_INDEX_URL` to `.../cu130` once every DE GPU node runs R580+.
 - CI alternative: **Actions → harbor-gpu → Run workflow** ([`.github/workflows/harbor-gpu.yml`](.github/workflows/harbor-gpu.yml); manual only, pins the CPU base by digest, builds and pushes without GPU tests). This repo has no `security.yml` (no hadolint/Trivy CI).
 
@@ -237,7 +237,10 @@ Ubuntu-archive apt packages are not pinned. `make relock` needs `docker`, `uv` a
 Makefile              make build/push (calls bash/Makefile) + GPU targets: pull-base build-gpu test-gpu push-gpu run-gpu
 bash/
   Dockerfile          multi-arch image definition
-  entry.sh            container entrypoint (iRODS config, S3 mounts, launches ttyd+tmux)
+  entry.sh            container entrypoint (starts the metrics beacon, iRODS config, S3 mounts, launches ttyd+tmux)
+  mesa-metrics.sh     metrics beacon (/usr/local/bin): prints a MESA_METRICS line (CPU, memory, I/O, network, GPU) to the
+                      container log every 10 s for the MESA Portal's Usage tab; all tags inherit it. Unmodified copy of
+                      deploy/vice/mesa-metrics.sh in idss-mesa/mesa-portal (do not edit here)
   01-custom           MESA ANSI splash screen (/etc/motd)
   mesa-prompt.sh      shell prompt (/etc/profile.d)
   environment.yml     geospatial conda env (intent; the build installs locks/geospatial.<arch>.lock)
@@ -255,7 +258,7 @@ VERSION               the next release (X.Y.Z)
 mesa.env              image name, build context and test settings for ci/mesa-ci.sh
 relock.sh             regenerates every lock file (make relock)
 ci/                   shared CI scripts copied from idss-mesa/mesa-updater (do not edit; ci/SHARED.sha256),
-                      plus this repo's pins.tsv (pinned downloads) and test-cpu.sh (CPU smoke test)
+                      plus this repo's pins.tsv (pinned downloads) and test-cpu.sh (CPU smoke test: tools, ttyd, metrics beacon)
 sbom/                 locks.tsv: lock files per image variant; allow.tsv: what may be present without a lock entry
 docs/
   mesa-terminal.html  splash-screen design mockup

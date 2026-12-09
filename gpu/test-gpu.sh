@@ -12,14 +12,15 @@
 #       apt refuses driver packages but still offers the CUDA toolkit (SKIP
 #       with a note when there is no network)
 #   T2  starts like VICE (--user 1000, IPLANT_USER, default entrypoint): ttyd
-#       answers HTTP 200 on 7681, the container keeps running and (checked
-#       after T4) Docker's HEALTHCHECK reports it healthy
+#       answers HTTP 200 on 7681, the metrics beacon logs a MESA_METRICS line
+#       that lists the GPU, the container keeps running and (checked after T4)
+#       Docker's HEALTHCHECK reports it healthy
 #   T3  mesa-gpu-check --ollama: CUDA, forward-compat, PyTorch, Ollama 100% on GPU
 #   T4  in a real ttyd terminal (websocket -> tmux -> bash, like a browser tab):
 #       `python` is the conda base env with CUDA torch + torch.compile, the GPU
 #       env reached the shell, and `bash -l` switches to the geospatial env
-#   T5  without a GPU: ttyd and a terminal still work; mesa-gpu-check reports
-#       the missing GPU (exit 1) without crashing
+#   T5  without a GPU: ttyd and a terminal still work; the metrics beacon logs
+#       "gpus":[]; mesa-gpu-check reports the missing GPU (exit 1) without crashing
 #   T6  `docker exec ... bash -i` (non-login and not descended from the
 #       entrypoint, like kubectl exec): same forward-compat env as the terminal,
 #       nvitop on PATH; a `set -e` script sourcing the bashrc files completes
@@ -77,6 +78,34 @@ wait_http() { # wait_http NAME ADDR -> 0 once ttyd answers 200 (<= 5 min) while 
     done
     echo "last HTTP status: $code" >&2
     return 1
+}
+
+# The CPU entry script (bash/entry.sh) starts the metrics beacon
+# /usr/local/bin/mesa-metrics.sh: one MESA_METRICS line on the container log
+# every 10 s, whose "gpus" array lists what nvidia-smi reports.
+beacon_check() { # beacon_check NAME RESULT ERE WANT: the newest MESA_METRICS line in NAME's log matches ERE (waits <= 30 s)
+    local deadline=$((SECONDS + 30)) line='' gpus='' rc=1
+    while :; do
+        line=$(docker logs "$1" 2>&1 | grep '^MESA_METRICS v1 {' | tail -1)
+        if [ -n "$line" ] && grep -E -e "$3" <<<"$line" >/dev/null; then
+            rc=0
+            break
+        fi
+        [ $SECONDS -lt $deadline ] || break
+        sleep 2
+    done
+    if [ -z "$line" ]; then
+        docker logs --tail 20 "$1" 2>&1
+        result "$2" 1 "no MESA_METRICS v1 line in docker logs within 30 s"
+        return
+    fi
+    printf '%s\n' "$line"
+    gpus=$(grep -o '"gpus":\[.*\]' <<<"$line")
+    if [ "$rc" = 0 ]; then
+        result "$2" 0 "${gpus:-$line}"
+    else
+        result "$2" 1 "want $4, the newest line has ${gpus:-no \"gpus\" array}"
+    fi
 }
 
 # Minimal ttyd client (Node 22 WebSocket, run inside the container): opens a
@@ -226,8 +255,11 @@ t_start=$t0
 if addr=$(start "$C" "${GPU_ARGS[@]}") && wait_http "$C" "$addr"; then
     result "T2 ttyd HTTP 200 (with GPU)" 0 "http://$addr/ after $((SECONDS - t0)) s, user $(docker exec "$C" id -un)"
     up=1
+    beacon_check "$C" "T2 metrics beacon, gpus non-empty" \
+        '"gpus":\[\{"util":[0-9]+,"mem":[0-9]+,"mem_total":[0-9]+\}' 'a non-empty "gpus" array'
 else
     result "T2 ttyd HTTP 200 (with GPU)" 1 "no HTTP 200 on $PORT within 300 s"
+    result "T2 metrics beacon, gpus non-empty" 1 "skipped: container not up"
     up=0
 fi
 
@@ -357,6 +389,7 @@ NAMES+=("$C")
 t0=$SECONDS
 if addr=$(start "$C") && wait_http "$C" "$addr"; then
     result "T5 ttyd HTTP 200 (no GPU)" 0 "http://$addr/ after $((SECONDS - t0)) s"
+    beacon_check "$C" "T5 metrics beacon, gpus [] (no GPU)" '"gpus":\[\]\}$' 'an empty "gpus" array'
     if ttyd_type "$C" '/etc/motd > /tmp/mesa-t5.out 2>&1; echo $? > /tmp/mesa-t5.done' /tmp/mesa-t5.done 120; then
         motd=$(docker exec "$C" cat /tmp/mesa-t5.out | strip | grep -m1 'no NVIDIA GPU visible' | sed 's/^ *//')
         rc=1

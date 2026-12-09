@@ -379,6 +379,7 @@ RUN echo ". /opt/conda/etc/profile.d/conda.sh" >> /home/jovyan/.bash_profile && 
 COPY --chmod=755 01-custom /etc/motd
 COPY mesa-prompt.sh /etc/profile.d/mesa-prompt.sh
 COPY --chmod=755 entry.sh /bin/entry.sh
+COPY --chmod=755 mesa-metrics.sh /usr/local/bin/mesa-metrics.sh
 COPY --chmod=755 osn-mount.sh /usr/local/bin/osn-mount.sh
 COPY --chmod=755 configs/aiverde-setup.sh /usr/local/bin/aiverde-setup
 COPY --chmod=755 configs/cyverse-login.sh /usr/local/bin/cyverse-login
