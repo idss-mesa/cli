@@ -15,9 +15,23 @@ docker run --rm --network none --entrypoint bash "$img" -c '
   opencode --version
   goose --version
   agy --version
+  copilot --version | head -1
+  pi --version
+  omp --version
+  muse --version
   gh --version | head -1
   duckdb --version
   test -x /home/jovyan/.npm-global/bin/mcp-server-filesystem
+  # The MESA MCP servers are registered for the four CLIs above too, and
+  # Copilot is told not to fetch a newer release of itself.
+  python3 -c "
+import json, sys
+for path in sys.argv[1:]:
+    servers = json.load(open(path))[\"mcpServers\"]
+    assert sorted(servers) == [\"filesystem\", \"formation\", \"irods\", \"mesa\"], (path, sorted(servers))
+" ~/.copilot/mcp-config.json ~/.pi/agent/mcp.json ~/.omp/agent/mcp.json ~/.config/muse/settings.json
+  grep -q "checkUpdate: false" ~/.omp/agent/config.yml && grep -q "startupTimeoutMs: 10000" ~/.omp/agent/config.yml
+  test "$COPILOT_AUTO_UPDATE" = false
   command -v mesa-mcp mesa-ducklake irods-mcp-server gocmd aws ttyd tini >/dev/null
   /opt/mesa/bin/python -c "from importlib.metadata import version as v; print(\"mesa-mcp\", v(\"mesa-mcp\"), \"mesa-ducklake\", v(\"mesa-ducklake\"))"
   /opt/conda/bin/python -c "import duckdb; print(\"duckdb\", duckdb.__version__)"

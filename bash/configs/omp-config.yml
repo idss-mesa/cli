@@ -1,0 +1,14 @@
+# Oh My Pi settings for the MESA cloud shell.
+#
+# omp is pinned in the image (bash/Dockerfile, OMP_VERSION), so it does not
+# look for a newer release at startup. `omp update` stays available to a user
+# who wants one.
+startup:
+  checkUpdate: false
+# How long a new session waits for the MCP servers in mcp.json (omp's default
+# is 250 ms). mesa-mcp needs about 3 s the first time it starts in a
+# container; with the default, the first session of every analysis began
+# without the mesa tools. This is an upper bound, not a delay: a session
+# starts as soon as the servers have answered.
+mcp:
+  startupTimeoutMs: 10000

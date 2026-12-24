@@ -1,0 +1,31 @@
+{
+  "mcpServers": {
+    "irods": {
+      "tools": ["*"],
+      "type": "http",
+      "url": "https://mcp-public.cyverse.ai/mcp"
+    },
+    "mesa": {
+      "tools": ["*"],
+      "type": "local",
+      "command": "/usr/local/bin/mesa-mcp",
+      "args": [],
+      "env": {
+        "MESA_MCP_IRODS__HOST": "data.cyverse.org",
+        "MESA_MCP_IRODS__PORT": "1247",
+        "MESA_MCP_IRODS__ZONE": "iplant"
+      }
+    },
+    "formation": {
+      "tools": ["*"],
+      "type": "http",
+      "url": "https://de.cyverse.org/formation/mcp"
+    },
+    "filesystem": {
+      "tools": ["*"],
+      "type": "local",
+      "command": "/home/jovyan/.npm-global/bin/mcp-server-filesystem",
+      "args": ["/home/jovyan/work", "/home/jovyan/data-store"]
+    }
+  }
+}
