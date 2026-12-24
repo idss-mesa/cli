@@ -52,8 +52,9 @@ ARG GH_SHA256_ARM64=cac3ff84b60b68e64cca69f31f303210c26320361cc3286b773655d4226b
 # irods-mcp-server is built from source at this commit (go.sum pins its
 # modules); the commit is stamped into the binary (`go version -m`)
 ARG IRODS_MCP_COMMIT=8b1c231394601df49c66929bde971d167288c001
-# Agent CLIs from npm (Claude Code, Codex, claude-code-router, filesystem MCP
-# server) are locked in locks/npm/package-lock.json. better-sqlite3 (a
+# Agent CLIs from npm (Claude Code, Codex, GitHub Copilot, Pi,
+# claude-code-router, filesystem MCP server) are locked in
+# locks/npm/package-lock.json. better-sqlite3 (a
 # claude-code-router dependency) ships its native addon as a release asset
 # outside the npm lock; it is pinned here and must match the locked version.
 ARG BETTER_SQLITE3_VERSION=12.11.1
@@ -71,6 +72,16 @@ ARG AGY_VERSION=1.5.7
 ARG AGY_BUILD=6190022064472064
 ARG AGY_SHA512_AMD64=60bca280414ed11723f58b3b671962ae394cc2d0c25e3f58e32e1c6847c978cbc77ec6f40e7f3992001c399d80aeb8b64c9ec892abddd591b12413c5ee6d9fce
 ARG AGY_SHA512_ARM64=bebd69ad1713414b82e370aec6be0e678a413332bf3c835d9ba22e4befff040b6c74e1bf974fd83ebc4c733ed6e37d2bdc1caae58027c2b326dd04d630bfebb1
+# Oh My Pi: sha256 from SHA256SUMS.txt of the GitHub release.
+ARG OMP_VERSION=19.4.11
+ARG OMP_SHA256_X64=677e13a5741fbb7b5485799f90e2c5493d3aec9cc22ccb98bd8fe81cdac344e7
+ARG OMP_SHA256_ARM64=ec7a53418562a4975026276d9c6750a81cf1cc2570071a5def56a0110afe6566
+# Muse Code: version and sha256 from Meta's release manifest (the manifest_url
+# that https://api.meta.ai/muse-code/channels/muse-stable names; entries
+# x86_linux and aarch64_linux).
+ARG MUSE_VERSION=1.4.28-R10562.1
+ARG MUSE_SHA256_X86=987080744b3928c3dd9b6ad1165632991b089c044609af7daec1efcd303d4202
+ARG MUSE_SHA256_AARCH64=393b3b966506ea0d6576ac3e7dc0327873d1c1fb2845561033061a631b708246
 
 # Add sudo to user
 ARG LOCAL_USER=jovyan
@@ -238,7 +249,7 @@ RUN /opt/conda/bin/pip install --no-cache-dir --no-deps --require-hashes --only-
     /opt/conda/bin/pip check && \
     /opt/conda/bin/python -c "import duckdb; assert duckdb.__version__ == '${DUCKDB_VERSION}', duckdb.__version__"
 
-# Install Claude Code, OpenAI Codex, and Claude Code Router via npm
+# Install Claude Code, OpenAI Codex, GitHub Copilot, Pi and Claude Code Router via npm
 # (npm install is preferred over claude.ai/install.sh for Docker builds)
 # ccr (claude-code-router) lets Claude Code talk to AI Verde's non-Anthropic
 # models; see aiverde-setup and https://github.com/musistudio/claude-code-router
@@ -249,11 +260,14 @@ RUN /opt/conda/bin/pip install --no-cache-dir --no-deps --require-hashes --only-
 # instead of `npx -y` fetching the newest release at every agent start.
 # No package install script runs, except Claude Code's own install.cjs, which
 # only links the native binary that came with the locked optional dependency.
+# Copilot and Pi need none (protobufjs, a Pi dependency, has one that only
+# prints a version note). Their --version runs with a throwaway HOME: Copilot
+# writes logs and a cache directory wherever HOME is.
 COPY --chown=1000:100 locks/npm/package.json locks/npm/package-lock.json /home/jovyan/.npm-global/lib/
 RUN npm config set prefix /home/jovyan/.npm-global && \
     cd /home/jovyan/.npm-global/lib && \
     npm ci --ignore-scripts --no-audit --no-fund && \
-    test -z "$(find node_modules -maxdepth 2 -name '*-musl')" && \
+    test -z "$(find node_modules -maxdepth 2 -name '*musl*')" && \
     (cd node_modules/@anthropic-ai/claude-code && node install.cjs) && \
     test "$(node -p "require('better-sqlite3/package.json').version")" = "${BETTER_SQLITE3_VERSION}" && \
     BS3_ARCH=$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64) && \
@@ -263,11 +277,14 @@ RUN npm config set prefix /home/jovyan/.npm-global && \
     tar -xz -C node_modules/better-sqlite3 -f /tmp/bs3.tgz && rm -f /tmp/bs3.tgz && \
     node -e "new (require('better-sqlite3'))(':memory:')" && \
     mkdir -p /home/jovyan/.npm-global/bin && \
-    for c in claude codex ccr mcp-server-filesystem; do \
+    for c in claude codex copilot pi ccr mcp-server-filesystem; do \
       test -x "node_modules/.bin/$c" && ln -s "../lib/node_modules/.bin/$c" "/home/jovyan/.npm-global/bin/$c" || exit 1; \
     done && \
     npm cache clean --force && \
-    /home/jovyan/.npm-global/bin/claude --version && /home/jovyan/.npm-global/bin/codex --version
+    /home/jovyan/.npm-global/bin/claude --version && /home/jovyan/.npm-global/bin/codex --version && \
+    HOME=/tmp/agent-home /home/jovyan/.npm-global/bin/copilot --version | grep -F "$(node -p "require('./node_modules/@github/copilot/package.json').version")" && \
+    HOME=/tmp/agent-home /home/jovyan/.npm-global/bin/pi --version | grep -F "$(node -p "require('./node_modules/@earendil-works/pi-coding-agent/package.json').version")" && \
+    rm -rf /tmp/agent-home
 
 # Install Antigravity CLI (replaces deprecated Google Gemini CLI — deadline June 18 2026).
 # Same payload Google's installer fetches (its release manifest gives version,
@@ -308,10 +325,37 @@ RUN GOOSE_ARCH=$([ "$TARGETARCH" = "arm64" ] && echo aarch64 || echo x86_64) && 
     rm -rf /tmp/goose /tmp/goose.tar.bz2 && \
     /home/jovyan/.local/bin/goose --version | grep -F "${GOOSE_VERSION}"
 
+# Install Oh My Pi (https://github.com/can1357/oh-my-pi), a single executable
+# from its GitHub release (pinned + sha256). On first use it unpacks its native
+# libraries under ~/.omp, so --version runs with a throwaway HOME here.
+RUN OMP_ARCH=$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64) && \
+    OMP_SHA256=$([ "$TARGETARCH" = "arm64" ] && echo "$OMP_SHA256_ARM64" || echo "$OMP_SHA256_X64") && \
+    curl -fsSL -o /tmp/omp "https://github.com/can1357/oh-my-pi/releases/download/v${OMP_VERSION}/omp-linux-${OMP_ARCH}" && \
+    echo "${OMP_SHA256}  /tmp/omp" | sha256sum -c - && \
+    install -m 0755 /tmp/omp /home/jovyan/.local/bin/omp && rm -f /tmp/omp && \
+    HOME=/tmp/agent-home /home/jovyan/.local/bin/omp --version | grep -F "omp/${OMP_VERSION}" && \
+    rm -rf /tmp/agent-home
+
+# Install Muse Code (Meta), a single executable (pinned + sha256). Meta's
+# installer (dev.meta.ai/install.sh) puts a launcher script on PATH that
+# downloads the newest release at first use and looks for a newer one every
+# hour; the release itself is installed here instead, so the version is the one
+# pinned above and nothing updates it.
+RUN MUSE_ARCH=$([ "$TARGETARCH" = "arm64" ] && echo aarch64 || echo x86) && \
+    MUSE_SHA256=$([ "$TARGETARCH" = "arm64" ] && echo "$MUSE_SHA256_AARCH64" || echo "$MUSE_SHA256_X86") && \
+    curl -fsSL -o /tmp/muse "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=${MUSE_VERSION}&file=muse-${MUSE_ARCH}-linux" && \
+    echo "${MUSE_SHA256}  /tmp/muse" | sha256sum -c - && \
+    install -m 0755 /tmp/muse /home/jovyan/.local/bin/muse && rm -f /tmp/muse && \
+    HOME=/tmp/agent-home /home/jovyan/.local/bin/muse --version | grep -F "${MUSE_VERSION}" && \
+    rm -rf /tmp/agent-home
+
 # A running container should match its SBOM: turn off the self-updaters that
-# have a switch (Claude Code, OpenCode). Codex and Goose only notify.
+# have a switch (Claude Code, OpenCode, Copilot; Oh My Pi's startup check is
+# off in configs/omp-config.yml). Codex, Goose and Pi only notify; Muse Code
+# has no updater without its launcher.
 ENV DISABLE_AUTOUPDATER=1 \
-    OPENCODE_DISABLE_AUTOUPDATE=1
+    OPENCODE_DISABLE_AUTOUPDATE=1 \
+    COPILOT_AUTO_UPDATE=false
 
 # Configure bashrc
 RUN echo ". /opt/conda/etc/profile.d/conda.sh" >> ~/.bashrc && \
@@ -390,18 +434,26 @@ COPY --chmod=755 configs/cyverse-login.sh /usr/local/bin/cyverse-login
 RUN sudo rm -f /usr/local/bin/mesa-mcp
 COPY --chmod=755 configs/mesa-mcp-shim.sh /usr/local/bin/mesa-mcp
 
-# Pre-load the irods / mesa / filesystem MCP servers for every agent CLI
-# (Claude Code, Codex, OpenCode, Antigravity, Goose).
+# Pre-load the irods / mesa / formation / filesystem MCP servers for every
+# agent CLI (Claude Code, Codex, OpenCode, Antigravity, Goose, Copilot, Pi,
+# Oh My Pi, Muse Code). The last four are not wired to AI Verde: each runs on
+# the user's own sign-in.
 COPY --chown=1000:100 configs/claude.json /home/jovyan/.claude.json
 COPY --chown=1000:100 configs/codex-config.toml /home/jovyan/.codex/config.toml
 COPY --chown=1000:100 configs/opencode.json /home/jovyan/.config/opencode/opencode.json
 COPY --chown=1000:100 configs/antigravity-mcp_config.json /home/jovyan/.gemini/config/mcp_config.json
 COPY --chown=1000:100 configs/goose-config.yaml /home/jovyan/.config/goose/config.yaml
+COPY --chown=1000:100 configs/copilot-mcp-config.json /home/jovyan/.copilot/mcp-config.json
+COPY --chown=1000:100 configs/pi-mcp.json /home/jovyan/.pi/agent/mcp.json
+COPY --chown=1000:100 configs/omp-mcp.json /home/jovyan/.omp/agent/mcp.json
+COPY --chown=1000:100 configs/omp-config.yml /home/jovyan/.omp/agent/config.yml
+COPY --chown=1000:100 configs/muse-settings.json /home/jovyan/.config/muse/settings.json
 
 # COPY --chown does not chown the parent dirs it auto-creates, so ~/.config
 # is left root-owned and jovyan cannot create ~/.config/aiverde at runtime
 # (aiverde-setup). Restore ownership of jovyan's config tree.
-RUN sudo chown -R 1000:100 /home/jovyan/.config /home/jovyan/.codex /home/jovyan/.gemini
+RUN sudo chown -R 1000:100 /home/jovyan/.config /home/jovyan/.codex /home/jovyan/.gemini \
+      /home/jovyan/.copilot /home/jovyan/.pi /home/jovyan/.omp
 
 # tmux config: hide the status bar, and enable mouse mode so the scroll wheel
 # reaches the terminal scrollback (ttyd runs the shell inside tmux; see entry.sh).
