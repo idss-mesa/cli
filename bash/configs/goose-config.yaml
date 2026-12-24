@@ -6,7 +6,7 @@
 # keys are intentionally NOT stored here — Goose ignores keys in config.yaml.
 #
 # This file pre-registers the MESA MCP servers ("extensions") so Goose has the
-# same irods / mesa / formation / filesystem tools as the other agent CLIs.
+# same irods / mesa / formation / jetstream / filesystem tools as the other agent CLIs.
 
 # Sensible default provider/model (overridden by aiverde-setup env at runtime).
 active_provider: openai
@@ -58,6 +58,28 @@ extensions:
     name: formation
     enabled: true
     uri: "https://de.cyverse.org/formation/mcp"
+    timeout: 300
+
+  # Jetstream2 docs (+ OpenStack tools when a Jetstream2 openrc is sourced) via
+  # the local jetstream-mcp launcher.
+  jetstream:
+    type: stdio
+    name: jetstream
+    enabled: true
+    cmd: /usr/local/bin/jetstream-mcp
+    args: ["--git-url", "https://gitlab.com/jetstream-cloud/jetstream2/docs.git"]
+    timeout: 300
+
+  # Jetstream's hosted server — OAuth sign-in with your ACCESS/CILogon identity;
+  # its OpenStack tools act on your own Jetstream2 allocation. Off by default:
+  # Goose opens the sign-in and waits for it at every session start (and never
+  # starts when run headless, e.g. under Paseo). Turn it on with `goose configure`
+  # → Toggle Extensions if you have a Jetstream2 allocation.
+  jetstream-auth:
+    type: streamable_http
+    name: jetstream-auth
+    enabled: false
+    uri: "https://mcp.jetstream-cloud.org/mcp"
     timeout: 300
 
   # Local filesystem access to the working + data-store directories.

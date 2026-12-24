@@ -4,7 +4,7 @@ if [ -x /usr/local/bin/mesa-metrics.sh ]; then /usr/local/bin/mesa-metrics.sh </
 # add irods config
 echo '{"irods_host": "data.cyverse.org", "irods_port": 1247, "irods_user_name": "$IPLANT_USER", "irods_zone_name": "iplant"}' | envsubst > $HOME/.irods/irods_environment.json
 
-# MCP servers (irods, mesa, formation, filesystem) are pre-registered at build
+# MCP servers (irods, mesa, formation, jetstream, filesystem) are pre-registered at build
 # time. Do NOT export MESA_MCP_IRODS__USER here: mesa-mcp coerces an empty value
 # to None, which fails Config validation and kills the server at startup. With
 # the var absent, mesa uses ~/.irods/ (written by cyverse-login) and otherwise
