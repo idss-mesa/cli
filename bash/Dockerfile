@@ -5,6 +5,36 @@
 #
 # Base image: date tag + index digest (covers amd64 and arm64).
 ARG BASE_IMAGE=quay.io/jupyter/minimal-notebook:2026-11-10@sha256:29076b0b96c954a16b813cc5c4230f248711ef1d7528cb1208b82397e86a8b52
+
+# jetstream-mcp (Jetstream2 docs + OpenStack MCP server, Rust):
+# https://gitlab.com/jetstream-cloud/jetstream2/jetstream-mcp
+# Upstream publishes an x86_64 binary only, so amd64 downloads that release
+# asset and arm64 builds the same tag from source (its commit, checked, with
+# the committed Cargo.lock). BuildKit builds only the stage TARGETARCH names.
+ARG JETSTREAM_MCP_VERSION=v0.6.0
+ARG JETSTREAM_MCP_SHA256_AMD64=a468e9138d0caec27d40d07d7c3022dde85b0adc05493f95c720e786aa7c6eae
+ARG JETSTREAM_MCP_COMMIT=81701b81933450f067dc116cccba3163662ec53f
+ARG RUST_IMAGE=rust:1.100.1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d
+
+FROM ${BASE_IMAGE} AS jetstream-mcp-amd64
+ARG JETSTREAM_MCP_VERSION
+ARG JETSTREAM_MCP_SHA256_AMD64
+RUN curl -fsSL -o /tmp/jetstream-mcp "https://gitlab.com/api/v4/projects/84940590/packages/generic/jetstream-mcp/${JETSTREAM_MCP_VERSION}/jetstream-mcp-x86_64-linux-gnu" && \
+    echo "${JETSTREAM_MCP_SHA256_AMD64}  /tmp/jetstream-mcp" | sha256sum -c - && \
+    chmod 755 /tmp/jetstream-mcp
+
+FROM ${RUST_IMAGE} AS jetstream-mcp-arm64
+ARG JETSTREAM_MCP_VERSION
+ARG JETSTREAM_MCP_COMMIT
+RUN git init -q /src && cd /src && \
+    git fetch -q --depth 1 https://gitlab.com/jetstream-cloud/jetstream2/jetstream-mcp.git "${JETSTREAM_MCP_COMMIT}" && \
+    git checkout -q FETCH_HEAD && test "$(git rev-parse HEAD)" = "${JETSTREAM_MCP_COMMIT}" && \
+    grep -qx "version = \"${JETSTREAM_MCP_VERSION#v}\"" Cargo.toml && \
+    cargo build --release --locked && \
+    install -m 755 target/release/jetstream-mcp /tmp/jetstream-mcp
+
+FROM jetstream-mcp-${TARGETARCH} AS jetstream-mcp
+
 FROM ${BASE_IMAGE}
 
 LABEL org.opencontainers.image.title="MESA Cloud Shell" \
@@ -110,6 +140,10 @@ RUN GO_SHA256=$([ "$TARGETARCH" = "arm64" ] && echo "$GO_SHA256_ARM64" || echo "
     curl -fsSL -o /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz" && \
     echo "${GO_SHA256}  /tmp/go.tgz" | sha256sum -c - && \
     tar -xz -C /usr/local -f /tmp/go.tgz && rm -f /tmp/go.tgz
+
+# jetstream-mcp from its arch stage above; /usr/local/bin/jetstream-mcp is the
+# launcher shim (configs/jetstream-mcp-shim.sh, copied with the agent configs)
+COPY --from=jetstream-mcp --chown=0:0 --chmod=755 /tmp/jetstream-mcp /usr/local/libexec/jetstream-mcp
 
 # Build the iRODS MCP server (stdio MCP access to the CyVerse Data Store)
 # https://github.com/idss-mesa/irods-mcp-server
@@ -389,8 +423,9 @@ COPY --chmod=755 configs/cyverse-login.sh /usr/local/bin/cyverse-login
 # would overwrite the real /opt/mesa/bin/mesa-mcp and make the shim exec itself.
 RUN sudo rm -f /usr/local/bin/mesa-mcp
 COPY --chmod=755 configs/mesa-mcp-shim.sh /usr/local/bin/mesa-mcp
+COPY --chmod=755 configs/jetstream-mcp-shim.sh /usr/local/bin/jetstream-mcp
 
-# Pre-load the irods / mesa / filesystem MCP servers for every agent CLI
+# Pre-load the irods / mesa / formation / jetstream / filesystem MCP servers for every agent CLI
 # (Claude Code, Codex, OpenCode, Antigravity, Goose).
 COPY --chown=1000:100 configs/claude.json /home/jovyan/.claude.json
 COPY --chown=1000:100 configs/codex-config.toml /home/jovyan/.codex/config.toml

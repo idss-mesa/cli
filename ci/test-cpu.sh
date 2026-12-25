@@ -18,7 +18,8 @@ docker run --rm --network none --entrypoint bash "$img" -c '
   gh --version | head -1
   duckdb --version
   test -x /home/jovyan/.npm-global/bin/mcp-server-filesystem
-  command -v mesa-mcp mesa-ducklake irods-mcp-server gocmd aws ttyd tini >/dev/null
+  command -v mesa-mcp mesa-ducklake irods-mcp-server jetstream-mcp gocmd aws ttyd tini >/dev/null
+  /usr/local/libexec/jetstream-mcp --version
   /opt/mesa/bin/python -c "from importlib.metadata import version as v; print(\"mesa-mcp\", v(\"mesa-mcp\"), \"mesa-ducklake\", v(\"mesa-ducklake\"))"
   /opt/conda/bin/python -c "import duckdb; print(\"duckdb\", duckdb.__version__)"
   /opt/conda/envs/geospatial/bin/python -c "from osgeo import gdal; import pdal, geopandas; print(\"gdal\", gdal.__version__)" 2>/dev/null
